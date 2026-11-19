@@ -41,18 +41,20 @@ Además del “tú” impersonal (v1), la v2 detecta y corrige:
 También se añadió una **limpieza determinista** de la sobre-corrección del “tú” (p. ej. normalizar “se citas” → “se cita”).
 
 ### 2. Feedback adaptativo
-El feedback sigue siendo **breve por defecto** y solo se alarga cuando hace falta. La adaptación se calcula a partir del historial del estudiante (es determinista; el modelo solo redacta el párrafo del “tú”):
+El feedback sigue siendo **breve por defecto** y solo se alarga cuando hace falta. La adaptación se calcula a partir del historial del estudiante (las decisiones de adaptación son deterministas; la IA redacta el párrafo del “tú” y genera la parte pedagógica —teoría, ejemplos y ejercicios— por nivel):
 
 - **Tips detallados** cuando un fenómeno es recurrente en las últimas entregas del estudiante.
 - **Progreso autorreferido**: compara con sus textos anteriores (“vas mejor que antes” / “ha aparecido más”).
 - **Refuerzo**: felicita cuando el estudiante deja de cometer un error que antes se repetía.
 - **Cierre personalizado** con el nivel (principiante / intermedio / avanzado) y el fenómeno a reforzar.
 
-### 3. Ejercicios de práctica con solución (IA)
-Sobre el fenómeno que más se le repite al estudiante, la aplicación propone una práctica:
-- una **explicación** y un **ejemplo** fijos (correctos, no generados por IA),
-- un **ejercicio** (una frase con el error) generado por el modelo, adaptado al nivel,
-- y su **solución**, que se muestra al pulsar **«Ver solución»**, para que el estudiante lo intente primero.
+### 3. Práctica pedagógica generada por IA (teoría, ejemplo y ejercicio por nivel)
+Sobre el fenómeno que más se le repite al estudiante, la aplicación propone una práctica **generada por la IA y adaptada a su nivel**:
+- una **explicación** del fenómeno,
+- un **ejemplo** (incorrecto → correcto),
+- un **ejercicio** (una frase con el error) y su **solución**, que se muestra al pulsar **«Ver solución»** para que el estudiante lo intente primero.
+
+Para evitar que la IA invente reglas, la generación va **anclada a la regla correcta del fenómeno** (guardarraíl) y, si la salida falla o viene vacía, se usa un **respaldo fijo**. Las correcciones del texto siguen siendo deterministas; la IA solo interviene en esta capa pedagógica.
 
 ### 4. Métricas y gráficas nuevas
 Nuevos indicadores (errores por documento, densidad de errores, tiempo por documento, nivel del estudiante) y un panel con **varias gráficas** (ver [Métricas e indicadores](#métricas-e-indicadores)).
