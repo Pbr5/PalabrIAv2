@@ -180,6 +180,31 @@ VERBOS_DEQUEISMO = {
     "asegurar", "reconocer", "mencionar", "señalar", "indicar", "contar",
 }
 
+# Respaldo por forma: spaCy a veces no etiqueta bien el verbo (p. ej. 'Opino' al
+# inicio de frase lo marca como nombre propio), así que reconocemos formas frecuentes.
+_CONJ_DEQUEISMO = {
+    "pensar": ["pienso", "piensas", "piensa", "pensamos", "piensan", "pensé", "pensó", "pensaron"],
+    "creer": ["creo", "crees", "cree", "creemos", "creen", "creí", "creyó", "creyeron"],
+    "opinar": ["opino", "opinas", "opina", "opinamos", "opinan", "opiné", "opinó", "opinaron"],
+    "considerar": ["considero", "consideras", "considera", "consideramos", "consideran", "consideré", "consideró", "consideraron"],
+    "decir": ["digo", "dices", "dice", "decimos", "dicen", "dije", "dijo", "dijeron"],
+    "comentar": ["comento", "comentas", "comenta", "comentamos", "comentan", "comenté", "comentó", "comentaron"],
+    "suponer": ["supongo", "supones", "supone", "suponemos", "suponen", "supuse", "supuso", "supusieron"],
+    "imaginar": ["imagino", "imaginas", "imagina", "imaginamos", "imaginan", "imaginé", "imaginó", "imaginaron"],
+    "temer": ["temo", "temes", "teme", "tememos", "temen", "temí", "temió", "temieron"],
+    "sospechar": ["sospecho", "sospechas", "sospecha", "sospechamos", "sospechan", "sospeché", "sospechó", "sospecharon"],
+    "resultar": ["resulto", "resultas", "resulta", "resultamos", "resultan", "resultó", "resultaron"],
+    "recordar": ["recuerdo", "recuerdas", "recuerda", "recordamos", "recuerdan", "recordé", "recordó", "recordaron"],
+    "afirmar": ["afirmo", "afirmas", "afirma", "afirmamos", "afirman", "afirmé", "afirmó", "afirmaron"],
+    "asegurar": ["aseguro", "aseguras", "asegura", "aseguramos", "aseguran", "aseguré", "aseguró", "aseguraron"],
+    "reconocer": ["reconozco", "reconoces", "reconoce", "reconocemos", "reconocen", "reconocí", "reconoció", "reconocieron"],
+    "mencionar": ["menciono", "mencionas", "menciona", "mencionamos", "mencionan", "mencioné", "mencionó", "mencionaron"],
+    "señalar": ["señalo", "señalas", "señala", "señalamos", "señalan", "señalé", "señaló", "señalaron"],
+    "indicar": ["indico", "indicas", "indica", "indicamos", "indican", "indiqué", "indicó", "indicaron"],
+    "contar": ["cuento", "cuentas", "cuenta", "contamos", "cuentan", "conté", "contó", "contaron"],
+}
+FORMAS_DEQUEISMO = {f for formas in _CONJ_DEQUEISMO.values() for f in formas}
+
 
 def _marcar_dequeismo(doc):
     """Devuelve [(verbo_tok, de_tok)] de los 'de que' que son dequeísmo."""
@@ -190,9 +215,11 @@ def _marcar_dequeismo(doc):
                 t = doc[j]
                 if t.is_punct:
                     break
-                if t.pos_ in ("VERB", "AUX"):
-                    if t.lemma_ in VERBOS_DEQUEISMO:
-                        marcas.append((t, tok))
+                es_verbo = t.pos_ in ("VERB", "AUX")
+                if (es_verbo and t.lemma_ in VERBOS_DEQUEISMO) or t.lower_ in FORMAS_DEQUEISMO:
+                    marcas.append((t, tok))
+                    break
+                if es_verbo:
                     break
     return marcas
 

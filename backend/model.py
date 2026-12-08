@@ -209,7 +209,7 @@ def ensure_model_loaded(async_load: bool = True):
 # ── Inferencia base ────────────────────────────────────────────────────────────
 
 @torch.inference_mode()
-def _chat_generate(messages: list, max_new_tokens: int) -> str:
+def _chat_generate(messages: list, max_new_tokens: int, do_sample=None, temperature=None) -> str:
     """Genera texto a partir de una lista de mensajes chat."""
     global _tokenizer, _model
     if not MODEL_LOADED or _tokenizer is None or _model is None:
@@ -227,16 +227,18 @@ def _chat_generate(messages: list, max_new_tokens: int) -> str:
     attention_mask = enc["attention_mask"].to(_model.device)
     input_length   = input_ids.shape[1]
 
-    output_ids = _model.generate(
-        input_ids,
-        attention_mask=attention_mask,
+    _sample = DO_SAMPLE if do_sample is None else do_sample
+    gen_kwargs = dict(
         max_new_tokens=max_new_tokens,
-        do_sample=DO_SAMPLE,
+        do_sample=_sample,
         num_beams=NUM_BEAMS,
         pad_token_id=_tokenizer.eos_token_id,
         eos_token_id=_tokenizer.eos_token_id,
         use_cache=True,
     )
+    if _sample and temperature is not None:
+        gen_kwargs["temperature"] = temperature
+    output_ids = _model.generate(input_ids, attention_mask=attention_mask, **gen_kwargs)
 
     generated = output_ids[0][input_length:]
     return _tokenizer.decode(
@@ -517,7 +519,9 @@ def _es_detallado(adapt, phenom_id) -> bool:
 
 
 def _linea_progreso(adapt, phenom_id) -> str:
-    """Progreso autorreferido frente a los textos anteriores."""
+    """Progreso autorreferido, solo para el fenómeno-foco (evita repetirlo en todos)."""
+    if _NOMBRE_A_ID.get((adapt or {}).get("foco")) != phenom_id:
+        return ""
     tend = (adapt or {}).get("progreso", {}).get(phenom_id)
     if tend == "mejora":
         return "Vas mejor en esto que en tus textos anteriores. ¡Sigue así!"
@@ -598,8 +602,9 @@ _EJERCICIOS_FEWSHOT = {
     ],
     "dequeismo": [
         "Pienso de que el examen será muy difícil.",
-        "Opino de que deberíamos empezar antes.",
-        "El profesor comentó de que la entrega era el lunes.",
+        "Opino de que deberíamos entregar el trabajo antes.",
+        "El profesor comentó de que la clase se adelantaba.",
+        "Creo de que esta solución es la más adecuada.",
     ],
     "gerundio": [
         "El director firmó el contrato, anunciándolo al día siguiente.",
@@ -626,6 +631,26 @@ SYSTEM_PROMPT_SOLUCION = (
 USER_PROMPT_SOLUCION = (
     "Regla: {regla}. Frase a corregir: {frase}"
 )
+SYSTEM_PROMPT_EXPLICACION = (
+    "Eres un tutor de español. Explica en DOS frases como máximo, de forma sencilla y directa, "
+    "adaptada al nivel del estudiante, en qué consiste el error indicado y cómo evitarlo. "
+    "Usa SOLO la regla que se te da; no inventes reglas ni añadas excepciones. No uses markdown. "
+    "Devuelve solo la explicación, completa y sin cortarte a media frase."
+)
+USER_PROMPT_EXPLICACION = (
+    "Fenómeno: {fenomeno}. Regla (úsala, no inventes otra): {regla}. "
+    "Nivel del estudiante: {nivel}. Escribe la explicación."
+)
+SYSTEM_PROMPT_EJEMPLO = (
+    "Eres un tutor de español. Escribe UN ejemplo del error indicado: una frase incorrecta y su "
+    "versión corregida, en UNA línea con este formato EXACTO: "
+    "Incorrecto: <frase con el error> -> Correcto: <misma frase corregida>. "
+    "Las dos partes deben ser frases reales, no definiciones. Usa SOLO la regla dada; "
+    "no inventes reglas. No uses markdown."
+)
+USER_PROMPT_EJEMPLO = (
+    "Fenómeno: {fenomeno}. Regla: {regla}. Nivel: {nivel}. Escribe el ejemplo."
+)
 
 
 def _limpiar_ia(text) -> str:
@@ -633,6 +658,12 @@ def _limpiar_ia(text) -> str:
     text = re.sub(r"[*#`>_]", "", text or "").strip()
     primera = text.splitlines()[0].strip() if text else ""
     return primera.strip(" \"'-")
+
+
+def _limpiar_parrafo(text) -> str:
+    """Quita markdown y junta en una sola línea; conserva el texto completo."""
+    text = re.sub(r"[*#`>_]", "", text or "")
+    return " ".join(text.split()).strip(" \"'-")
 
 
 def generar_ejercicio_ia(fenom_id, nivel):
@@ -647,7 +678,8 @@ def generar_ejercicio_ia(fenom_id, nivel):
             nivel=nivel or "intermedio",
         )},
     ]
-    ej = _limpiar_ia(_chat_generate(msg_ej, max_new_tokens=MAX_NEW_TOKENS_EJERCICIO))
+    ej = _limpiar_ia(_chat_generate(msg_ej, max_new_tokens=MAX_NEW_TOKENS_EJERCICIO,
+                                    do_sample=True, temperature=0.8))
     if not ej:
         return "", ""
     msg_sol = [
@@ -658,18 +690,54 @@ def generar_ejercicio_ia(fenom_id, nivel):
     return ej, sol
 
 
+def generar_explicacion_ia(fenom_id, nivel):
+    """Explicación adaptada al nivel, anclada a la regla; respaldo fijo (guardarraíl)."""
+    base = _EXPLICACION_FENOMENO.get(fenom_id, "")
+    if not MODEL_LOADED or fenom_id not in _REGLA_FENOMENO:
+        return base
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT_EXPLICACION},
+        {"role": "user", "content": USER_PROMPT_EXPLICACION.format(
+            fenomeno=_NOMBRE_FENOMENO[fenom_id],
+            regla=_REGLA_FENOMENO[fenom_id],
+            nivel=nivel or "intermedio",
+        )},
+    ]
+    txt = _limpiar_parrafo(_chat_generate(messages, max_new_tokens=150))
+    return txt if len(txt) >= 25 else base
+
+
+def generar_ejemplo_ia(fenom_id, nivel):
+    """Ejemplo (incorrecto -> correcto) por nivel; respaldo fijo si falla (guardarraíl)."""
+    base = _EJEMPLO_FENOMENO.get(fenom_id, "")
+    if not MODEL_LOADED or fenom_id not in _REGLA_FENOMENO:
+        return base
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT_EJEMPLO},
+        {"role": "user", "content": USER_PROMPT_EJEMPLO.format(
+            fenomeno=_NOMBRE_FENOMENO[fenom_id],
+            regla=_REGLA_FENOMENO[fenom_id],
+            nivel=nivel or "intermedio",
+        )},
+    ]
+    txt = _limpiar_parrafo(_chat_generate(messages, max_new_tokens=120))
+    ok = "->" in txt and len(txt) >= 15 and txt.lower().startswith("incorrecto")
+    return txt if ok else base
+
+
 def _bloque_practica(adapt) -> str:
-    """Práctica del foco: explicación y ejemplo fijos + ejercicio y solución por IA."""
+    """Práctica del foco: explicación, ejemplo y ejercicio por IA (con respaldo fijo)."""
     adapt = adapt or {}
     fid = _NOMBRE_A_ID.get(adapt.get("foco"))
     if not fid:
         return ""
+    nivel = adapt.get("nivel")
     partes = [
         "Para practicar (" + _NOMBRE_FENOMENO[fid] + "):",
-        _EXPLICACION_FENOMENO[fid],
-        _EJEMPLO_FENOMENO[fid],
+        generar_explicacion_ia(fid, nivel),
+        generar_ejemplo_ia(fid, nivel),
     ]
-    ej, sol = generar_ejercicio_ia(fid, adapt.get("nivel"))
+    ej, sol = generar_ejercicio_ia(fid, nivel)
     if ej:
         partes.append("Ejercicio (corrige la frase): " + ej)
     texto = "\n".join(partes)
